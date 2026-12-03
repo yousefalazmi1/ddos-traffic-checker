@@ -229,13 +229,14 @@
 
 <script>
 const FLAGS = [], $ = id => document.getElementById(id);
-// Illustrative traffic profiles for a quick start (not rows copied from the dataset)
+// Presets are real rows from the CICIoT2023 training split, copied with all 22 values at full
+// precision, so each one is an exact match in the lookup table. label is the dataset's answer.
 const EXAMPLES = {
-  "Web browsing": { proto: 6, on: ["ack_flag_number", "psh_flag_number", "TCP"], Min: 54, Max: 1514, AVG: 412.6 },
-  "DNS query": { proto: 17, on: ["DNS", "UDP"], Min: 74, Max: 190, AVG: 118.4 },
-  "SYN flood": { proto: 6, on: ["syn_flag_number", "TCP"], Min: 54, Max: 54, AVG: 54 },
-  "UDP flood": { proto: 17, on: ["UDP"], Min: 554, Max: 554, AVG: 554 },
-  "ICMP flood": { proto: 1, on: ["ICMP"], Min: 42, Max: 42, AVG: 42 },
+  "Web browsing": { label: "Benign", f: { "Protocol Type": 6.0, "fin_flag_number": 0.0, "syn_flag_number": 0.0, "psh_flag_number": 0.3, "ack_flag_number": 1.0, "ece_flag_number": 0.0, "cwr_flag_number": 0.0, "HTTP": 1.0, "DNS": 0.0, "Telnet": 0.0, "SMTP": 0.0, "SSH": 0.0, "IRC": 0.0, "TCP": 1.0, "UDP": 0.0, "DHCP": 0.0, "ARP": 0.0, "ICMP": 0.0, "IGMP": 0.0, "Min": 66.0, "Max": 4254.0, "AVG": 1046.8 } },
+  "DNS query": { label: "Benign", f: { "Protocol Type": 17.0, "fin_flag_number": 0.0, "syn_flag_number": 0.0, "psh_flag_number": 0.0, "ack_flag_number": 0.0, "ece_flag_number": 0.0, "cwr_flag_number": 0.0, "HTTP": 0.0, "DNS": 1.0, "Telnet": 0.0, "SMTP": 0.0, "SSH": 0.0, "IRC": 0.0, "TCP": 0.0, "UDP": 1.0, "DHCP": 0.0, "ARP": 0.0, "ICMP": 0.0, "IGMP": 0.0, "Min": 78.0, "Max": 91.0, "AVG": 83.2 } },
+  "SYN flood": { label: "DDoS", f: { "Protocol Type": 6.0, "fin_flag_number": 0.0, "syn_flag_number": 0.96, "psh_flag_number": 0.0, "ack_flag_number": 0.03, "ece_flag_number": 0.0, "cwr_flag_number": 0.0, "HTTP": 0.0, "DNS": 0.0, "Telnet": 0.0, "SMTP": 0.0, "SSH": 0.0, "IRC": 0.0, "TCP": 0.99, "UDP": 0.01, "DHCP": 0.0, "ARP": 0.0, "ICMP": 0.0, "IGMP": 0.0, "Min": 60.0, "Max": 214.0, "AVG": 62.08 } },
+  "UDP flood": { label: "DDoS", f: { "Protocol Type": 17.0, "fin_flag_number": 0.0, "syn_flag_number": 0.0, "psh_flag_number": 0.01, "ack_flag_number": 0.01, "ece_flag_number": 0.0, "cwr_flag_number": 0.0, "HTTP": 0.0, "DNS": 0.0, "Telnet": 0.0, "SMTP": 0.0, "SSH": 0.0, "IRC": 0.0, "TCP": 0.02, "UDP": 0.98, "DHCP": 0.0, "ARP": 0.0, "ICMP": 0.0, "IGMP": 0.0, "Min": 60.0, "Max": 226.0, "AVG": 61.66 } },
+  "ICMP flood": { label: "DDoS", f: { "Protocol Type": 1.0, "fin_flag_number": 0.0, "syn_flag_number": 0.0, "psh_flag_number": 0.01, "ack_flag_number": 0.01, "ece_flag_number": 0.0, "cwr_flag_number": 0.0, "HTTP": 0.0, "DNS": 0.0, "Telnet": 0.0, "SMTP": 0.0, "SSH": 0.0, "IRC": 0.0, "TCP": 0.02, "UDP": 0.01, "DHCP": 0.0, "ARP": 0.0, "ICMP": 0.97, "IGMP": 0.0, "Min": 60.0, "Max": 230.0, "AVG": 62.66 } },
 };
 
 // Build the 18 on/off chips
@@ -290,10 +291,11 @@ function setProto(v) {
   }
   sel.value = s;
 }
-function fill(ex) {
-  setProto(ex ? ex.proto : "");
-  ["Min", "Max", "AVG"].forEach(k => $(k).value = ex ? ex[k] : "");
-  FLAGS.forEach(f => setFlag(f, ex && ex.on.includes(f) ? 1 : 0));
+// f: all 22 feature values by name, or null to empty the form
+function fill(f) {
+  setProto(f ? f["Protocol Type"] : "");
+  ["Min", "Max", "AVG"].forEach(k => $(k).value = f ? f[k] : "");
+  FLAGS.forEach(k => setFlag(k, f ? f[k] : 0));
   truth = null; $("note").style.display = "none";
   $("err").textContent = "";
   idle();
@@ -318,7 +320,7 @@ $("realBtn").onclick = async () => {
 };
 for (const [name, ex] of Object.entries(EXAMPLES)) {
   const b = document.createElement("button");
-  b.type = "button"; b.textContent = name; b.onclick = () => fill(ex);
+  b.type = "button"; b.textContent = name; b.onclick = () => fill(ex.f);
   $("examples").append(b);
 }
 
@@ -335,11 +337,27 @@ $("random").onclick = () => {
   if (proto === 17 && Math.random() < 0.4) on.push("DNS");
   const Min = 42 + rnd(500), Max = Min + rnd(1473 - Min);
   const AVG = +(Min + Math.random() * (Max - Min)).toFixed(2);
-  fill({ proto, on, Min, Max, AVG });
+  const f = { "Protocol Type": proto, Min, Max, AVG };
+  FLAGS.forEach(k => f[k] = on.includes(k) ? 1 : 0);
+  fill(f);
 };
 
+// Keep the buttons consistent with a Protocol Type picked by hand: only the matching transport
+// button stays lit, and TCP-only signals (flags, HTTP, Telnet, SMTP, SSH, IRC) go off for
+// non-TCP protocols. DNS stays only with TCP or UDP. A real row's "Mixed" option is left alone.
+const PROTO_CHIP = { 6: "TCP", 17: "UDP", 1: "ICMP", 2: "IGMP" };
+const TCP_ONLY = ["fin_flag_number", "syn_flag_number", "psh_flag_number", "ack_flag_number",
+                  "ece_flag_number", "cwr_flag_number", "HTTP", "Telnet", "SMTP", "SSH", "IRC"];
+$("proto").addEventListener("change", () => {
+  if ($("proto").selectedOptions[0].classList.contains("mixed")) return;
+  const p = +$("proto").value;
+  Object.values(PROTO_CHIP).forEach(c => setFlag(c, PROTO_CHIP[p] === c ? 1 : 0));
+  if (p !== 6) TCP_ONLY.forEach(k => setFlag(k, 0));
+  if (p !== 6 && p !== 17) setFlag("DNS", 0);
+});
+
 // Default values shown when the page opens
-fill(EXAMPLES["Web browsing"]);
+fill(EXAMPLES["Web browsing"].f);
 $("clear").onclick = () => fill(null);
 
 function show(r) {
@@ -395,7 +413,7 @@ $("form").onsubmit = async e => {
 function describe(v) {
   const names = { 6: "TCP", 17: "UDP", 1: "ICMP", 2: "IGMP" };
   const flags = ["fin", "syn", "psh", "ack", "ece", "cwr"].filter(f => v[f + "_flag_number"]).map(f => f.toUpperCase());
-  return [names[v["Protocol Type"]] || "Protocol " + v["Protocol Type"], flags.join("+"), `avg ${v.AVG} B`].filter(Boolean).join(", ");
+  return [names[v["Protocol Type"]] || "Protocol " + v["Protocol Type"], flags.join("+"), `avg ${+(+v.AVG).toFixed(2)} B`].filter(Boolean).join(", ");
 }
 const ROUTE = { lookup: "Lookup, training data", learned: "Lookup, learned from ML", ml: "ML fallback" };
 function item(parts) {
